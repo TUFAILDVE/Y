@@ -1,0 +1,52 @@
+name: Build BDX PROXY APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+
+      - name: Locate project (auto-unzip the NEWEST uploaded zip)
+        id: loc
+        run: |
+          F=""
+          BEST=""; BT=0
+          for Z in *.zip; do
+            [ -f "$Z" ] || continue
+            T=$(git log -1 --format=%ct -- "$Z")
+            if [ "${T:-0}" -ge "$BT" ]; then BT=${T:-0}; BEST="$Z"; fi
+          done
+          if [ -n "$BEST" ]; then
+            echo "Using newest zip: $BEST"
+            rm -rf _proj && mkdir -p _proj
+            unzip -q "$BEST" -d _proj
+            F=$(find _proj -name settings.gradle.kts | head -1)
+          fi
+          if [ -z "$F" ]; then
+            F=$(find . -name settings.gradle.kts -not -path './.git/*' | head -1)
+          fi
+          if [ -z "$F" ]; then
+            echo "settings.gradle.kts not found"; ls -R | head -50; exit 1
+          fi
+          echo "dir=$(dirname "$F")" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch tunnel engine
+        run: git clone --recursive https://github.com/heiher/hev-socks5-tunnel "${{ steps.loc.outputs.dir }}/app/src/main/jni/hev-socks5-tunnel"
+
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+
+      - uses: gradle/actions/setup-gradle@v3
+        with: { gradle-version: 8.7 }
+
+      - name: Build
+        working-directory: ${{ steps.loc.outputs.dir }}
+        run: gradle assembleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BDX-PROXY-apk
+          path: ${{ steps.loc.outputs.dir }}/app/build/outputs/apk/release/*.apk
