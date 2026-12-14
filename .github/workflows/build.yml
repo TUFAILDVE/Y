@@ -46,9 +46,18 @@ jobs:
         working-directory: ${{ steps.loc.outputs.dir }}
         run: |
           for i in 1 2 3; do
-            gradle assembleRelease --no-daemon && exit 0
-            echo "Attempt $i failed, retrying in 40s..."; sleep 40
+            if gradle assembleRelease --no-daemon --console=plain > build.log 2>&1; then
+              tail -5 build.log; exit 0
+            fi
+            if grep -qiE "^e: |error:" build.log; then
+              echo "=============== ERRORS (send me this part) ==============="
+              grep -iE -B1 -A3 "^e: |error:" build.log | head -90
+              exit 1
+            fi
+            echo "Attempt $i failed (probably network), retrying in 40s..."; sleep 40
           done
+          echo "=============== LAST LOG ==============="
+          tail -80 build.log
           exit 1
 
       - uses: actions/upload-artifact@v4
